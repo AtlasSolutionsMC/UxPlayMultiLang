@@ -1,9 +1,22 @@
 # UxPlay for Windows
 
-This fork runs UxPlay as a Terminal-based AirPlay receiver. Windows builds use
-Rust for mDNS discovery, with the embedded C responder available as a fallback.
-AirPlay sessions, audio and video timing, and the GStreamer/D3D11 rendering
-pipeline use the upstream C/C++ implementation.
+This Windows-focused fork runs UxPlay as a Terminal-based AirPlay receiver.
+The installer and app are displayed as **UxPlay**.
+
+## What MultiLang means
+
+**MultiLang** refers to the two parts of the receiver implemented in different
+programming languages:
+
+- **C/C++** handles AirPlay sessions, receives and times the audio and video
+  streams, and runs the original GStreamer/D3D11 rendering pipeline.
+- **Rust** selects the Windows network interface for discovery and advertises
+  the AirPlay and RAOP services so Apple devices can find the receiver. The
+  embedded C responder takes over if the Rust responder cannot start.
+
+This split keeps the upstream media pipeline while letting us test the Windows
+discovery implementation independently. CMake can also build with the original
+C responder by setting `UXPLAY_RUST_MDNS=OFF`.
 
 ## Get started
 
