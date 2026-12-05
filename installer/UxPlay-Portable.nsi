@@ -1,12 +1,12 @@
 !define APP_NAME "UxPlay"
 !define APP_ID "UxPlay-MultiLang"
 !ifndef APP_VERSION
-  !define APP_VERSION "1.74"
+  !define APP_VERSION "1.74.1"
 !endif
 !ifndef RELEASE_REPO
   !define RELEASE_REPO "AtlasSolutionsMC/UxPlayMultiLang"
 !endif
-!define APP_PUBLISHER "zeb.deluxeg4"
+!define APP_PUBLISHER "AtlasSolutionsMC"
 !define APP_EXE "run-uxplay-portable.bat"
 !define APP_DIR "..\portable"
 !define APP_ICON "..\portable\uxplay-icon.ico"
@@ -27,7 +27,7 @@ InstallDirRegKey HKCU "Software\${APP_ID}" "InstallDir"
 RequestExecutionLevel admin
 
 !ifndef APP_FILE_VERSION
-  !define APP_FILE_VERSION "1.74.0.0"
+  !define APP_FILE_VERSION "1.74.1.0"
 !endif
 VIProductVersion "${APP_FILE_VERSION}"
 VIAddVersionKey "ProductName" "${APP_NAME}"
@@ -35,7 +35,7 @@ VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey "FileDescription" "${APP_NAME} ${APP_VERSION} Installer"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
-VIAddVersionKey "LegalCopyright" "${APP_PUBLISHER}"
+VIAddVersionKey "LegalCopyright" "See LICENSE for copyright and license notices"
 
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
