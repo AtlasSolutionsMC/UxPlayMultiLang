@@ -19,11 +19,11 @@ receiver starts normally. Run `run-uxplay-portable.bat --check-update` to check 
 Build from the `installer` directory with:
 
 ```powershell
-makensis /DAPP_VERSION=1.74.1 /DAPP_FILE_VERSION=1.74.1.0 UxPlay-Portable.nsi
+makensis /DAPP_VERSION=1.74.2 /DAPP_FILE_VERSION=1.74.2.0 UxPlay-Portable.nsi
 ```
 
-Create a stable GitHub Release with the matching tag (for example, `v1.74.1`) and
-upload `dist/UxPlay-1.74.1-Rust-mDNS-Setup.exe` as a release asset. The updater
+Create a stable GitHub Release with the matching tag (for example, `v1.74.2`) and
+upload `dist/UxPlay.exe` as a release asset. The updater
 checks the asset name, size, and GitHub's SHA-256 before launching it. Setup uses
 the existing installation directory and preserves `config.txt`. Setup defaults
 to `AtlasSolutionsMC/UxPlayMultiLang`. Forks can pass `/DRELEASE_REPO=OWNER/REPO`

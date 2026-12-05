@@ -34,7 +34,7 @@ try {
         exit 0
     }
 
-    $assetName = "UxPlay-$versionText-Rust-mDNS-Setup.exe"
+    $assetName = 'UxPlay.exe'
     $assetUrl = "https://github.com/$repository/releases/download/$($release.tag_name)/$assetName"
     $assets = @($release.assets | Where-Object {
         $_.name -ceq $assetName -and $_.browser_download_url -ceq $assetUrl -and

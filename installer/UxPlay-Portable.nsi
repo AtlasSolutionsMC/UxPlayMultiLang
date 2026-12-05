@@ -1,7 +1,7 @@
 !define APP_NAME "UxPlay"
 !define APP_ID "UxPlay-MultiLang"
 !ifndef APP_VERSION
-  !define APP_VERSION "1.74.1"
+  !define APP_VERSION "1.74.2"
 !endif
 !ifndef RELEASE_REPO
   !define RELEASE_REPO "AtlasSolutionsMC/UxPlayMultiLang"
@@ -12,7 +12,7 @@
 !define APP_ICON "..\portable\uxplay-icon.ico"
 !define APP_SHORTCUT "UxPlay (Rust mDNS)"
 !define FIREWALL_PREFIX "UxPlay MultiLang Portable"
-!define OUT_FILE "..\dist\UxPlay-${APP_VERSION}-Rust-mDNS-Setup.exe"
+!define OUT_FILE "..\dist\UxPlay.exe"
 
 !include "MUI2.nsh"
 
@@ -27,7 +27,7 @@ InstallDirRegKey HKCU "Software\${APP_ID}" "InstallDir"
 RequestExecutionLevel admin
 
 !ifndef APP_FILE_VERSION
-  !define APP_FILE_VERSION "1.74.1.0"
+  !define APP_FILE_VERSION "1.74.2.0"
 !endif
 VIProductVersion "${APP_FILE_VERSION}"
 VIAddVersionKey "ProductName" "${APP_NAME}"
