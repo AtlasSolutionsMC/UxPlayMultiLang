@@ -3,6 +3,7 @@ cmake_minimum_required( VERSION 3.13 )
 project( uxplay )
 
 option(ENABLE_ASAN "Enable AddressSanitizer for memory debugging" OFF)
+option(UXPLAY_RUST_MDNS "Use the Rust mDNS responder on Windows (falls back to the C responder at runtime)" ON)
 
 
 message( STATUS "Project name: " ${PROJECT_NAME} )
@@ -91,6 +92,57 @@ endif()
 
 add_executable( uxplay uxplay.cpp )
 target_link_libraries( uxplay renderers airplay )
+
+if (WIN32 AND UXPLAY_RUST_MDNS)
+  find_program(CARGO_EXECUTABLE cargo)
+  if (CARGO_EXECUTABLE)
+    set(RUST_MDNS_CRATE "${CMAKE_CURRENT_SOURCE_DIR}/rust/windows-mdns")
+    set(RUST_MDNS_TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/rust-mdns-target")
+    if (MINGW)
+      if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(RUST_MDNS_TARGET "x86_64-pc-windows-gnu")
+      else()
+        set(RUST_MDNS_TARGET "i686-pc-windows-gnu")
+      endif()
+      set(RUST_MDNS_TARGET_ARGUMENT --target "${RUST_MDNS_TARGET}")
+    elseif (MSVC)
+      if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(RUST_MDNS_TARGET "x86_64-pc-windows-msvc")
+      else()
+        set(RUST_MDNS_TARGET "i686-pc-windows-msvc")
+      endif()
+      set(RUST_MDNS_TARGET_ARGUMENT --target "${RUST_MDNS_TARGET}")
+    else()
+      set(RUST_MDNS_TARGET "")
+      set(RUST_MDNS_TARGET_ARGUMENT "")
+    endif()
+    set(RUST_MDNS_LIBRARY "${RUST_MDNS_TARGET_DIR}/${RUST_MDNS_TARGET}/release/${CMAKE_STATIC_LIBRARY_PREFIX}uxplay_windows_mdns${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    if (NOT RUST_MDNS_TARGET)
+      set(RUST_MDNS_LIBRARY "${RUST_MDNS_TARGET_DIR}/release/${CMAKE_STATIC_LIBRARY_PREFIX}uxplay_windows_mdns${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    endif()
+    add_custom_command(
+      OUTPUT "${RUST_MDNS_LIBRARY}"
+      COMMAND "${CARGO_EXECUTABLE}" build --locked --release --manifest-path "${RUST_MDNS_CRATE}/Cargo.toml" --target-dir "${RUST_MDNS_TARGET_DIR}" ${RUST_MDNS_TARGET_ARGUMENT}
+      DEPENDS
+        "${RUST_MDNS_CRATE}/Cargo.toml"
+        "${RUST_MDNS_CRATE}/Cargo.lock"
+        "${RUST_MDNS_CRATE}/src/lib.rs"
+        "${RUST_MDNS_CRATE}/src/discovery_services.rs"
+        "${RUST_MDNS_CRATE}/src/discovery_txt.rs"
+        "${RUST_MDNS_CRATE}/src/mdns_responder.rs"
+        "${RUST_MDNS_CRATE}/src/mdns_wire.rs"
+      WORKING_DIRECTORY "${RUST_MDNS_CRATE}"
+      COMMENT "Building the Rust Windows mDNS responder"
+      VERBATIM)
+    add_custom_target(uxplay_rust_mdns_build DEPENDS "${RUST_MDNS_LIBRARY}")
+    add_dependencies(uxplay uxplay_rust_mdns_build)
+    target_compile_definitions(uxplay PRIVATE UXPLAY_RUST_MDNS)
+    target_link_libraries(uxplay "${RUST_MDNS_LIBRARY}" advapi32 bcrypt iphlpapi ntdll userenv ws2_32)
+    message(STATUS "Windows discovery: Rust mDNS enabled with runtime fallback to embedded C")
+  else()
+    message(WARNING "cargo was not found; Windows discovery will use the embedded C mDNS responder. Set UXPLAY_RUST_MDNS=OFF to silence this warning.")
+  endif()
+endif()
 if (DBUS_FOUND)
       target_link_libraries( uxplay ${DBUS_LIBRARY})
 endif()

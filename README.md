@@ -1,6 +1,32 @@
-# UxPlay 1.74 (Experimental): AirPlay-Mirror and AirPlay-Audio server for Linux, macOS, and Unix (also runs on Windows).
+# UxPlay for Windows
 
-### **Now developed at the GitHub site <https://github.com/FDH2/UxPlay> (where ALL user issues should be posted, and latest versions can be found).**
+This fork runs UxPlay as a Terminal-based AirPlay receiver. Windows builds use
+Rust for mDNS discovery, with the embedded C responder available as a fallback.
+AirPlay sessions, audio and video timing, and the GStreamer/D3D11 rendering
+pipeline use the upstream C/C++ implementation.
+
+## Get started
+
+1. Download the Windows Setup from [GitHub Releases](https://github.com/AtlasSolutionsMC/UxPlayMultiLang/releases).
+2. Install UxPlay and launch it from its Desktop or Start Menu shortcut. Keep
+   the Terminal window open while mirroring.
+3. On an Apple device connected to the same local network, open **Screen
+   Mirroring** and select **UxPlay-LowLatency**.
+
+The bundled config requests 1920×1200 at 60 Hz and caps streaming at 60 fps.
+The sending device determines the actual stream resolution and frame rate.
+
+The installed launcher checks this repository's latest stable release and asks
+before downloading and opening a newer Setup. Run
+`run-uxplay-portable.bat --check-update` for an on-demand check.
+
+- [Windows build and release instructions](WINDOWS.md)
+- [Report an issue with this Windows build](https://github.com/AtlasSolutionsMC/UxPlayMultiLang/issues)
+- [Upstream UxPlay project](https://github.com/FDH2/UxPlay)
+
+## Upstream UxPlay 1.74 documentation
+
+Upstream development and releases are hosted at <https://github.com/FDH2/UxPlay>.
 
 -   **NEW in v 1.74 (Experimental) (June 2026)
 

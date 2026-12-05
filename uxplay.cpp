@@ -102,6 +102,16 @@ static std::string server_name = appname;
 static bool server_name_is_utf8 = false;
 static dnssd_t *dnssd = NULL;
 static raop_t *raop = NULL;
+#ifdef UXPLAY_RUST_MDNS
+static bool rust_mdns_active = false;
+extern "C" int uxplay_rust_mdns_start(const char *name, size_t name_len,
+                                      const unsigned char *hardware_address, size_t hardware_address_len,
+                                      unsigned char pin_mode, uint32_t features1, uint32_t features2,
+                                      const char *public_key, size_t public_key_len,
+                                      unsigned short raop_port, unsigned short airplay_port);
+extern "C" void uxplay_rust_mdns_stop(void);
+extern "C" ptrdiff_t uxplay_rust_mdns_default_hardware_address(unsigned char *output, size_t capacity);
+#endif
 static logger_t *render_logger = NULL;
 static bool audio_sync = false;
 static bool video_sync = true;
@@ -1000,6 +1010,17 @@ static std::string find_mac () {
     std::string mac = "";
     char str[3];
 #ifdef _WIN32
+#ifdef UXPLAY_RUST_MDNS
+    unsigned char rust_address[6];
+    if (uxplay_rust_mdns_default_hardware_address(rust_address, sizeof(rust_address)) == 6) {
+        for (int i = 0; i < 6; i++) {
+            snprintf(str, sizeof(str), "%02x", int(rust_address[i]));
+            if (!mac.empty()) mac += ":";
+            mac += str;
+        }
+        return mac;
+    }
+#endif
     ULONG buflen = sizeof(IP_ADAPTER_ADDRESSES);
     PIP_ADAPTER_ADDRESSES addresses = (IP_ADAPTER_ADDRESSES*) malloc(buflen);
     if (addresses == NULL) { 					
@@ -2432,6 +2453,26 @@ static int register_dnssd() {
     int dnssd_error;
     int dnssd_type = 0;
     uint64_t features;
+
+#ifdef UXPLAY_RUST_MDNS
+    if (dnssd->pk) {
+        int rust_error = uxplay_rust_mdns_start(
+            dnssd->name, (size_t) dnssd->name_len,
+            (const unsigned char *) dnssd->hw_addr, (size_t) dnssd->hw_addr_len,
+            dnssd->pin_pw, dnssd->features1, dnssd->features2,
+            dnssd->pk, strlen(dnssd->pk), raop_port, airplay_port);
+        if (!rust_error) {
+            rust_mdns_active = true;
+            LOGI("Windows mDNS: using the Rust responder and selected default-route interface");
+            LOGD("register_dnssd: advertised AirPlay service with \"Features\" code = 0x%llX",
+                 dnssd_get_airplay_features(dnssd));
+            return 0;
+        }
+        LOGW("Rust mDNS startup failed (%d); falling back to the embedded C responder", rust_error);
+    } else {
+        LOGW("Rust mDNS startup skipped because the AirPlay public key is unavailable; using embedded C discovery");
+    }
+#endif
     
     dnssd_error = dnssd_register_raop(dnssd, raop_port);
     if (dnssd_error) {
@@ -2461,6 +2502,13 @@ static int register_dnssd() {
 }
 
 static void unregister_dnssd() {
+#ifdef UXPLAY_RUST_MDNS
+    if (rust_mdns_active) {
+        uxplay_rust_mdns_stop();
+        rust_mdns_active = false;
+        return;
+    }
+#endif
     if (dnssd) {
         dnssd_unregister_raop(dnssd);
         dnssd_unregister_airplay(dnssd);

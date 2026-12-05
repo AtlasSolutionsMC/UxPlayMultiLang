@@ -1,0 +1,27 @@
+[package]
+name = "uxplay-windows-mdns"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "uxplay_windows_mdns"
+crate-type = ["staticlib"]
+
+[dependencies]
+socket2 = { version = "0.6", features = ["all"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_WindowsProgramming",
+] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(windows)"] }

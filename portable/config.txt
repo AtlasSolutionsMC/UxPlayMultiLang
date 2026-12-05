@@ -1,0 +1,8 @@
+n UxPlay-LowLatency
+h265
+s 1920x1200@60
+fps 60
+vsync no
+vd d3d11h264dec
+vs "d3d11videosink max-lateness=20000000"
+as wasapisink

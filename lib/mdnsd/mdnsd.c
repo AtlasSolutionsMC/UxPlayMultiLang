@@ -352,6 +352,9 @@ static uint32_t mdns_get_default_ipv4(void)
     ULONG buflen = 15000;
     PIP_ADAPTER_ADDRESSES pAddresses = NULL;
     DWORD dwRetVal = 0;
+    MIB_IPFORWARDROW default_route;
+    DWORD preferred_index = GetBestRoute(0, 0, &default_route) == NO_ERROR
+                                ? default_route.dwForwardIfIndex : 0;
 
     pAddresses = (IP_ADAPTER_ADDRESSES *) malloc(buflen);
     if (!pAddresses) {
@@ -381,8 +384,11 @@ static uint32_t mdns_get_default_ipv4(void)
                 
                 if (pCurr->FirstUnicastAddress != NULL) {
                     struct sockaddr_in *sockaddr_ipv4 = (struct sockaddr_in *)pCurr->FirstUnicastAddress->Address.lpSockaddr;
-                    addr = sockaddr_ipv4->sin_addr.s_addr;
-                    break; 
+                    if (pCurr->IfIndex == preferred_index) {
+                        addr = sockaddr_ipv4->sin_addr.s_addr;
+                        break;
+                    }
+                    if (!addr) addr = sockaddr_ipv4->sin_addr.s_addr;
                 }
             }
             pCurr = pCurr->Next;
@@ -1038,6 +1044,11 @@ int mdnsd_start(mdnsd_t *mdnsd)
     mdnsd->ipv4_addr = mdns_get_default_ipv4();
     mdns_get_default_ipv6(mdnsd->ipv6_addr, &mdnsd->ipv6_scope_id);
 
+#ifdef _WIN32
+    struct in_addr advertised_ipv4;
+    advertised_ipv4.s_addr = mdnsd->ipv4_addr;
+    printf("mDNS IPv4 address: %s\n", inet_ntoa(advertised_ipv4));
+#endif
     mdnsd->sock_fd4 = mdns_open_socket4(mdnsd->ipv4_addr);
     if (mdnsd->sock_fd4 < 0) {
         error4 = mdnsd->sock_fd4;
