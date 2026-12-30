@@ -2456,6 +2456,8 @@ static int register_dnssd() {
 
 #ifdef UXPLAY_RUST_MDNS
     if (dnssd->pk) {
+        LOGI("[Startup] Rust mDNS scanning LAN adapters...");
+        const auto mdns_started = g_get_monotonic_time();
         int rust_error = uxplay_rust_mdns_start(
             dnssd->name, (size_t) dnssd->name_len,
             (const unsigned char *) dnssd->hw_addr, (size_t) dnssd->hw_addr_len,
@@ -2463,7 +2465,7 @@ static int register_dnssd() {
             dnssd->pk, strlen(dnssd->pk), raop_port, airplay_port);
         if (!rust_error) {
             rust_mdns_active = true;
-            LOGI("Windows mDNS: using the Rust responder and selected default-route interface");
+            LOGI("[Startup] Rust mDNS ready in %d ms", (int)((g_get_monotonic_time() - mdns_started) / 1000));
             LOGD("register_dnssd: advertised AirPlay service with \"Features\" code = 0x%llX",
                  dnssd_get_airplay_features(dnssd));
             return 0;
@@ -3747,11 +3749,18 @@ int main (int argc, char *argv[]) {
         append_hostname(server_name);
     }
 
+#ifdef _WIN32
+    LOGI("[Startup] Initializing GStreamer. The first run may scan bundled plugins...");
+    const auto gst_started = g_get_monotonic_time();
+#endif
     if (!gstreamer_init()) {
         LOGE ("stopping");
         exit (1);
     }
 
+#ifdef _WIN32
+    LOGI("[Startup] GStreamer initialized in %d ms. Preparing audio and video...", (int)((g_get_monotonic_time() - gst_started) / 1000));
+#endif
     render_logger = logger_init();
     logger_set_callback(render_logger, log_callback, NULL);
     logger_set_level(render_logger, log_level);

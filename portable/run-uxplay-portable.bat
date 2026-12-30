@@ -20,8 +20,10 @@ if /i "%~1"=="--check-update" (
 )
 
 if "%~1"=="" if exist "%ROOT%installed-version.txt" (
+  echo [Startup] Checking update schedule...
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%check-update.ps1"
   if errorlevel 20 if not errorlevel 21 exit /b 0
 )
 
+echo [Startup] Loading UxPlay and bundled libraries...
 "%BUILD%\uxplay.exe" %*

@@ -22,6 +22,15 @@ try {
         throw 'The installed version is invalid.'
     }
     $current = [version]$currentText
+    $cache = Join-Path $env:LOCALAPPDATA 'UxPlay'
+    $stamp = Join-Path $cache ("checked-" + $repository.Replace('/', '_') + "-$currentText")
+    if (!$Manual -and (Test-Path -LiteralPath $stamp -PathType Leaf) -and
+        (Get-Item -LiteralPath $stamp).LastWriteTimeUtc -gt [datetime]::UtcNow.AddHours(-24)) {
+        Write-Host '[Update] Already checked within 24 hours.'
+        exit 0
+    }
+    Write-Host '[Update] Checking GitHub for a new release...'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $headers = @{
         Accept = 'application/vnd.github+json'
@@ -29,6 +38,13 @@ try {
     }
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/latest" -Headers $headers -TimeoutSec 5
     $versionText = $release.tag_name -creplace '^v', ''
+    Write-Host "[Update] GitHub replied in $($timer.ElapsedMilliseconds) ms."
+    try {
+        [IO.Directory]::CreateDirectory($cache) | Out-Null
+        [IO.File]::WriteAllText($stamp, '')
+    } catch {
+        Write-Warning 'Could not save the update check time.'
+    }
     if ($versionText -notmatch $versionPattern -or $release.draft -or $release.prerelease) {
         if ($Manual) { Write-Host 'No compatible stable GitHub release found.' }
         exit 0
@@ -63,12 +79,15 @@ try {
     $downloadDirectory = Join-Path ([IO.Path]::GetTempPath()) ("UxPlay-update-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $downloadDirectory | Out-Null
     $setup = Join-Path $downloadDirectory $assetName
+    Write-Host "[Update] Downloading $assetName..."
     Invoke-WebRequest -UseBasicParsing -Uri $assetUrl -OutFile $setup -TimeoutSec 300
+    Write-Host '[Update] Checking installer size and SHA-256...'
     if ((Get-Item -LiteralPath $setup).Length -ne $assets[0].size -or
         (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $assets[0].digest.Substring(7)) {
         throw 'The downloaded Setup does not match the GitHub Release SHA-256 or file size.'
     }
 
+    Write-Host '[Update] Opening Setup and waiting for it to finish...'
     $process = Start-Process -FilePath $setup -ArgumentList "/D=$PSScriptRoot" -Verb RunAs -PassThru
     $process.WaitForExit()
     Remove-Item -LiteralPath $setup

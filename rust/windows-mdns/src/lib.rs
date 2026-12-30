@@ -9,7 +9,7 @@ use discovery_services::{DiscoveryServices, build_service_txt, prepare_service_n
 use discovery_txt::TxtRecordInputs;
 #[cfg(windows)]
 use mdns_responder::default_route_hardware_address;
-use mdns_responder::{MdnsResponder, default_host_addresses};
+use mdns_responder::MdnsResponder;
 use std::ffi::c_char;
 use std::slice;
 use std::sync::{Mutex, OnceLock};
@@ -96,16 +96,22 @@ pub unsafe extern "C" fn uxplay_rust_mdns_start(
             return -1;
         }
 
-        let (addresses, scope_id) = default_host_addresses();
+
         let mut slot = responder()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if slot.is_some() {
             return -2;
         }
-        match MdnsResponder::start(services, addresses, scope_id) {
+        #[cfg(windows)]
+        let started = mdns_responder::start_windows(services);
+        #[cfg(not(windows))]
+        let started = {
+            let (addresses, scope_id) = mdns_responder::default_host_addresses();
+            MdnsResponder::start(services, addresses, scope_id).inspect(|r| { let _ = r.announce(4500); })
+        };
+        match started {
             Ok(responder) => {
-                responder.announce(4500);
                 *slot = Some(responder);
                 0
             }

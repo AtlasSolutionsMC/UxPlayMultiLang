@@ -58,6 +58,7 @@ pub struct QueryResponsePlan {
 
 /// Select the same default IPv4/IPv6 host addresses used by the source
 /// responder. Windows deliberately publishes only its filtered IPv4 choice.
+#[cfg(not(windows))]
 pub fn default_host_addresses() -> (HostAddresses, u32) {
     let ipv4 = default_ipv4_address();
     #[cfg(unix)]
@@ -80,13 +81,8 @@ fn default_ipv4_address() -> Option<Ipv4Addr> {
 }
 
 #[cfg(windows)]
-fn default_ipv4_address() -> Option<Ipv4Addr> {
-    windows_network::default_route_interface().map(|(address, _)| address)
-}
-
-#[cfg(windows)]
 pub fn default_route_hardware_address() -> Option<[u8; 6]> {
-    windows_network::default_route_interface().and_then(|(_, hardware_address)| hardware_address)
+    windows_network::adapters().first().and_then(|a| a.mac)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -155,11 +151,6 @@ fn default_ipv6_address_scope() -> (Option<[u8; 16]>, u32) {
     }
 }
 
-#[cfg(windows)]
-fn default_ipv6_address_scope() -> (Option<[u8; 16]>, u32) {
-    (None, 0)
-}
-
 #[cfg(all(not(unix), not(windows)))]
 fn default_ipv6_address_scope() -> (Option<[u8; 16]>, u32) {
     (None, 0)
@@ -180,38 +171,15 @@ mod windows_network {
     use windows_sys::Win32::Networking::WinSock::AF_INET;
 
     const INITIAL_BUFFER_LENGTH: u32 = 15_000;
-    const HYPER_V: &[u16] = &[
-        b'H' as u16,
-        b'y' as u16,
-        b'p' as u16,
-        b'e' as u16,
-        b'r' as u16,
-        b'-' as u16,
-        b'V' as u16,
-    ];
-    const VIRTUAL: &[u16] = &[
-        b'V' as u16,
-        b'i' as u16,
-        b'r' as u16,
-        b't' as u16,
-        b'u' as u16,
-        b'a' as u16,
-        b'l' as u16,
-    ];
-    const WSL: &[u16] = &[b'W' as u16, b'S' as u16, b'L' as u16];
-    const VETHERNET: &[u16] = &[
-        b'v' as u16,
-        b'E' as u16,
-        b't' as u16,
-        b'h' as u16,
-        b'e' as u16,
-        b'r' as u16,
-        b'n' as u16,
-        b'e' as u16,
-        b't' as u16,
-    ];
+    pub(super) struct Adapter {
+        pub ip: Ipv4Addr,
+        pub mac: Option<[u8; 6]>,
+        pub name: String,
+        rank: (bool, bool, u32),
+    }
 
-    pub(super) fn default_route_interface() -> Option<(Ipv4Addr, Option<[u8; 6]>)> {
+    pub(super) fn adapters() -> Vec<Adapter> {
+        let mut candidates = Vec::new();
         let mut buffer_length = INITIAL_BUFFER_LENGTH;
         let mut buffer = allocate_buffer(buffer_length);
         // SAFETY: the buffer is aligned and sized for the length passed to the API.
@@ -238,17 +206,19 @@ mod windows_network {
             };
         }
         if result != 0 {
-            return None;
+            eprintln!("[mDNS] GetAdaptersAddresses failed ({result})");
+            return candidates;
         }
 
         let mut adapter = buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
         while !adapter.is_null() {
             // SAFETY: API-provided adapter nodes remain valid while `buffer` is alive.
             let current = unsafe { &*adapter };
+            let name = wide_string(current.FriendlyName);
             if current.OperStatus == IfOperStatusUp
                 && current.IfType != IF_TYPE_SOFTWARE_LOOPBACK
-                && !current.FirstGatewayAddress.is_null()
-                && !contains_filtered_description(current.Description)
+                && !matches!(current.IfType, 23 | 131)
+                && !filtered(&name) && !filtered(&wide_string(current.Description))
                 && !current.FirstUnicastAddress.is_null()
             {
                 // SAFETY: the unicast list is owned by the API buffer and first node is non-null.
@@ -280,28 +250,43 @@ mod windows_network {
                     } else {
                         None
                     };
-                    return Some((Ipv4Addr::from(octets), hardware_address));
+                    let ip = Ipv4Addr::from(octets);
+                    if !ip.is_unspecified() && !ip.is_loopback() {
+                        candidates.push(Adapter {
+                            ip, name, mac: hardware_address,
+                            rank: (ip.is_link_local(), current.FirstGatewayAddress.is_null(), current.Ipv4Metric),
+                        });
+                    }
                 }
             }
             adapter = current.Next;
         }
-        None
+        candidates.sort_by_key(|a| a.rank);
+        candidates
     }
 
     fn allocate_buffer(bytes: u32) -> Vec<u64> {
         vec![0; (bytes as usize).div_ceil(size_of::<u64>())]
     }
 
-    fn contains_filtered_description(description: windows_sys::core::PWSTR) -> bool {
-        wide_contains(description, HYPER_V)
-            || wide_contains(description, VIRTUAL)
-            || wide_contains(description, WSL)
-            || wide_contains(description, VETHERNET)
+    fn filtered(value: &str) -> bool {
+        let lower = value.to_lowercase();
+        ["hyper-v", "virtual", "wsl", "vethernet", "vpn", "radmin", "wireguard",
+         "wintun", "tailscale", "zerotier", "tap-windows", "hamachi"]
+            .iter().any(|word| lower.contains(*word))
     }
 
-    fn wide_contains(value: windows_sys::core::PWSTR, needle: &[u16]) -> bool {
+    #[test]
+    fn excludes_vpn() {
+        assert!(filtered("Famatech Radmin VPN Ethernet Adapter"));
+        assert!(filtered("WireGuard Tunnel"));
+        assert!(!filtered("Wi-Fi 2"));
+        assert!(!filtered("Realtek PCIe GbE Family Controller"));
+    }
+
+    fn wide_string(value: windows_sys::core::PWSTR) -> String {
         if value.is_null() {
-            return false;
+            return String::new();
         }
         let mut length = 0;
         // SAFETY: adapter descriptions are NUL-terminated UTF-16 strings owned by Windows.
@@ -310,9 +295,81 @@ mod windows_network {
                 length += 1;
             }
             let value = slice::from_raw_parts(value, length);
-            value.windows(needle.len()).any(|window| window == needle)
+            String::from_utf16_lossy(value)
         }
     }
+}
+
+// A legacy mDNS query from an ephemeral port requests a unicast answer.
+// Silence is inconclusive on a quiet LAN, so retain unconfirmed candidates.
+#[cfg(windows)]
+fn peer_replies(ip: Ipv4Addr) -> io::Result<bool> {
+    let socket = UdpSocket::bind((ip, 0))?;
+    socket2::SockRef::from(&socket).set_multicast_if_v4(&ip)?;
+    socket.set_multicast_ttl_v4(255)?;
+    socket.set_multicast_loop_v4(false)?;
+    let query = b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x09_services\x07_dns-sd\x04_udp\x05local\x00\x00\x0c\x00\x01";
+    socket.send_to(query, (MULTICAST_IPV4, DNS_PORT))?;
+    let mut bytes = [0; 1500];
+    let deadline = std::time::Instant::now() + Duration::from_millis(200);
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        socket.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+        match socket.recv_from(&mut bytes) {
+            Ok((n, src)) if n >= DNS_HEADER_SIZE && src.port() == DNS_PORT
+                && src.ip() != ip && bytes[2] & 0x80 != 0 && bytes[6..8] != [0, 0] => {
+                eprintln!("[mDNS] Reply from {src}");
+                return Ok(true);
+            }
+            Ok(_) => continue,
+            Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "requires a live multicast LAN"]
+fn probe_local_adapters() {
+    let adapters = windows_network::adapters();
+    assert!(!adapters.is_empty());
+    for a in adapters {
+        eprintln!("{} {} peer reply: {}", a.name, a.ip, peer_replies(a.ip).unwrap());
+        open_socket4(Some(a.ip)).unwrap();
+    }
+}
+
+#[cfg(windows)]
+pub fn start_windows(services: DiscoveryServices) -> io::Result<MdnsResponder> {
+    let mut adapters = windows_network::adapters();
+    for i in 0..adapters.len() {
+        let a = &adapters[i];
+        eprintln!("[mDNS] Testing {} ({})", a.name, a.ip);
+        match peer_replies(a.ip) {
+            Ok(true) => {
+                eprintln!("[mDNS] Received LAN response on {}", a.ip);
+                adapters[..=i].rotate_right(1);
+                break;
+            }
+            Ok(false) => eprintln!("[mDNS] No peer reply on {} yet", a.ip),
+            Err(e) => eprintln!("[mDNS] Probe on {} failed: {e}", a.ip),
+        }
+    }
+    for a in adapters {
+        let addresses = HostAddresses { ipv4: Some(a.ip), ipv6: None };
+        match MdnsResponder::start(services.clone(), addresses, 0).and_then(|r| {
+            r.announce(SERVICE_TTL)?;
+            Ok(r)
+        }) {
+            Ok(r) => {
+                eprintln!("[mDNS] Sent AirPlay announcement via {} ({})", a.name, a.ip);
+                return Ok(r);
+            }
+            Err(e) => eprintln!("[mDNS] Cannot advertise via {}: {e}", a.ip),
+        }
+    }
+    Err(io::ErrorKind::AddrNotAvailable.into())
 }
 
 /// Live multicast responder. Address discovery remains owned by the app's
@@ -397,10 +454,10 @@ impl MdnsResponder {
     }
 
     /// Send the source's current-service announcement on each available family.
-    pub fn announce(&self, ttl: u32) {
+    pub fn announce(&self, ttl: u32) -> io::Result<()> {
         let services = lock_unpoisoned(&self.services);
         if self.shutdown.load(Ordering::Acquire) {
-            return;
+            return Err(io::ErrorKind::Interrupted.into());
         }
         let selection = ResponseSelection {
             airplay: true,
@@ -415,7 +472,7 @@ impl MdnsResponder {
                 AddressFamily::Ipv4,
                 ttl,
             );
-            send_multicast(socket, AddressFamily::Ipv4, 0, &packets);
+            send_multicast(socket, AddressFamily::Ipv4, 0, &packets)?;
         }
         if let Some(socket) = &self.socket6 {
             let packets = build_responses(
@@ -425,8 +482,9 @@ impl MdnsResponder {
                 AddressFamily::Ipv6,
                 ttl,
             );
-            send_multicast(socket, AddressFamily::Ipv6, self.ipv6_scope_id, &packets);
+            send_multicast(socket, AddressFamily::Ipv6, self.ipv6_scope_id, &packets)?;
         }
+        Ok(())
     }
 
     /// Send a zero-TTL goodbye for the record supplied by the unregister action.
@@ -438,7 +496,7 @@ impl MdnsResponder {
         let host_name = services.host_name();
         let (packet4, packet6) = build_goodbye_packets(service, host_name, self.addresses);
         if let (Some(socket), Some(packet)) = (&self.socket4, packet4) {
-            send_multicast(
+            let _ = send_multicast(
                 socket,
                 AddressFamily::Ipv4,
                 0,
@@ -446,7 +504,7 @@ impl MdnsResponder {
             );
         }
         if let (Some(socket), Some(packet)) = (&self.socket6, packet6) {
-            send_multicast(
+            let _ = send_multicast(
                 socket,
                 AddressFamily::Ipv6,
                 self.ipv6_scope_id,
@@ -486,13 +544,16 @@ fn open_socket4(interface: Option<Ipv4Addr>) -> io::Result<UdpSocket> {
     let _ = socket.set_multicast_ttl_v4(255);
     let _ = socket.set_multicast_loop_v4(true);
     if !interface.is_unspecified() {
-        let _ = socket.set_multicast_if_v4(&interface);
+        socket.set_multicast_if_v4(&interface)?;
     }
     socket.bind(&SockAddr::from(SocketAddrV4::new(
         Ipv4Addr::UNSPECIFIED,
         DNS_PORT,
     )))?;
     let socket: UdpSocket = socket.into();
+    #[cfg(windows)]
+    socket.join_multicast_v4(&MULTICAST_IPV4, &interface)?;
+    #[cfg(not(windows))]
     if let Err(error) = socket.join_multicast_v4(&MULTICAST_IPV4, &interface)
         && (interface.is_unspecified()
             || socket
@@ -567,7 +628,7 @@ fn spawn_query_worker(
                 peer.port(),
                 &buffer[..length],
                 |plan| {
-                    send_multicast(&socket, family, scope_id, &plan.multicast);
+                    let _ = send_multicast(&socket, family, scope_id, &plan.multicast);
                     for packet in plan.unicast {
                         let _ = socket.send_to(&packet, peer);
                     }
@@ -614,7 +675,7 @@ fn worker_spawn_error(error: io::Error) -> io::Error {
     io::Error::other(error)
 }
 
-fn send_multicast(socket: &UdpSocket, family: AddressFamily, scope_id: u32, packets: &[Vec<u8>]) {
+fn send_multicast(socket: &UdpSocket, family: AddressFamily, scope_id: u32, packets: &[Vec<u8>]) -> io::Result<()> {
     let destination = match family {
         AddressFamily::Ipv4 => SocketAddr::V4(SocketAddrV4::new(MULTICAST_IPV4, DNS_PORT)),
         AddressFamily::Ipv6 => {
@@ -622,8 +683,9 @@ fn send_multicast(socket: &UdpSocket, family: AddressFamily, scope_id: u32, pack
         }
     };
     for packet in packets {
-        let _ = socket.send_to(packet, destination);
+        socket.send_to(packet, destination)?;
     }
+    Ok(())
 }
 
 fn lock_unpoisoned<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
