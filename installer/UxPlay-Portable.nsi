@@ -1,7 +1,7 @@
 !define APP_NAME "UxPlay"
 !define APP_ID "UxPlay-MultiLang"
 !ifndef APP_VERSION
-  !define APP_VERSION "1.74.2"
+  !define APP_VERSION "1.74.3"
 !endif
 !ifndef RELEASE_REPO
   !define RELEASE_REPO "AtlasSolutionsMC/UxPlayMultiLang"
@@ -27,7 +27,7 @@ InstallDirRegKey HKCU "Software\${APP_ID}" "InstallDir"
 RequestExecutionLevel admin
 
 !ifndef APP_FILE_VERSION
-  !define APP_FILE_VERSION "1.74.2.0"
+  !define APP_FILE_VERSION "1.74.3.0"
 !endif
 VIProductVersion "${APP_FILE_VERSION}"
 VIAddVersionKey "ProductName" "${APP_NAME}"
